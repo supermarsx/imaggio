@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const root = path.resolve(process.cwd());
-const vendorDir = path.join(root, 'app', 'vendor');
+const vendorDir = path.join(root, 'app', 'frontend', 'vendor');
 
 async function ensureDir(dir) {
   await fs.mkdir(dir, { recursive: true });
@@ -59,9 +59,8 @@ async function main() {
       }
       // eslint-disable-next-line no-console
       console.log(`[vendor] Copied ${path.relative(root, item.src)} -> ${path.relative(root, item.dst)}`);
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      console.warn(`[vendor] Skipped ${path.relative(root, item.src)} (${err?.message ?? err})`);
+    } catch (error) {
+      throw new Error(`Missing frontend dependency: ${path.relative(root, item.src)}`, { cause: error });
     }
   }
 }
