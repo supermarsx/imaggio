@@ -40,6 +40,8 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node scripts/vendor-copy.mjs
+      - name: Check desktop bridge contract
+        run: node scripts/test-tauri-bridge.cjs
       - name: Run conversion tests
         run: cargo +1.100.1 test --manifest-path src-tauri/Cargo.toml --locked --lib
       - name: Build native desktop executable

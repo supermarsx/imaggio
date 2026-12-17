@@ -1,11 +1,8 @@
 // jshint esversion: 8
 
 function getTauriWindow() {
-  const w = window.__TAURI__?.window;
-  if (!w) return null;
-  if (typeof w.getCurrentWindow === 'function') return w.getCurrentWindow();
-  if (w.appWindow) return w.appWindow;
-  return null;
+  const api = window.__TAURI__?.window;
+  return typeof api?.getCurrentWindow === 'function' ? api.getCurrentWindow() : null;
 }
 
 /*

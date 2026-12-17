@@ -1,17 +1,11 @@
 // jshint esversion: 8
 
-function getInvoke() {
-  // Tauri v2: window.__TAURI__.core.invoke
-  // Tauri v1: window.__TAURI__.invoke
-  const coreInvoke = window.__TAURI__?.core?.invoke;
-  const legacyInvoke = window.__TAURI__?.invoke;
-  return coreInvoke || legacyInvoke;
-}
-
 async function invoke(command, args) {
-  const inv = getInvoke();
-  if (!inv) throw new Error('Tauri invoke API not available');
-  return inv(command, args);
+  const core = window.__TAURI__?.core;
+  if (!core || typeof core.invoke !== 'function') {
+    throw new Error('Tauri v2 invoke API not available');
+  }
+  return core.invoke(command, args);
 }
 
 var options = {
@@ -129,7 +123,7 @@ async function convertOne(filePath, isMass = false) {
 
 async function convertFolder(folderPath) {
   showConverting(true);
-  const files = await invoke('list_dir', { dir_path: folderPath });
+  const files = await invoke('list_dir', { dirPath: folderPath });
   const total = files.length;
 
   for (let i = 0; i < total; i++) {
