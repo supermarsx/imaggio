@@ -1,0 +1,64 @@
+name: Imaggio Linux packaged smoke
+on:
+  push:
+    branches: [diagnostics/native-bundle-smoke]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            app/frontend
+            scripts
+            src-tauri
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils xvfb xauth xdotool
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+      - name: Prepare embedded frontend
+        run: |
+          npm ci --ignore-scripts
+          node scripts/vendor-copy.mjs
+      - name: Build an ephemeral Debian bundle with the converter notices
+        run: |
+          npx --yes --package @tauri-apps/cli@2.10.0 tauri build --debug --bundles deb --ci --config '{"bundle":{"resources":["notices/*"]}}' -- --locked
+      - name: Inspect archive and launch its extracted app in Xvfb
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t packages < <(find src-tauri/target/debug/bundle/deb -maxdepth 1 -type f -name '*.deb')
+          [[ "${#packages[@]}" == 1 ]]
+          root="$RUNNER_TEMP/extracted"
+          dpkg-deb -x "${packages[0]}" "$root"
+          mapfile -t programs < <(find "$root/usr/bin" -maxdepth 1 -type f -executable)
+          [[ "${#programs[@]}" == 1 ]]
+          for notice in office2pdf-apache.txt office2pdf-noto-ofl.txt office2pdf-selawik-ofl.txt hayro-cmap-adobe.txt; do
+            mapfile -t matching < <(find "$root" -name "$notice" -type f)
+            [[ "${#matching[@]}" == 1 ]]
+            cmp "src-tauri/notices/$notice" "${matching[0]}"
+          done
+          if find "$root" -type f \( -iname '*.exe' -o -iname '*.dll' -o -iname '*.au3' \) | grep -q .; then
+            echo 'Unexpected legacy executable or script in bundle.' >&2
+            exit 1
+          fi
+          xvfb-run -a bash -euo pipefail -c '
+            "$1" &
+            app_pid=$!
+            trap "kill $app_pid 2>/dev/null || true; wait $app_pid 2>/dev/null || true" EXIT
+            window=$(timeout 30s xdotool search --sync --onlyvisible --pid "$app_pid" --name "^Imaggio$" | head -n 1)
+            [[ -n "$window" ]]
+            kill -0 "$app_pid"
+            echo "Observed the extracted Imaggio application window."
+          ' -- "${programs[0]}"
