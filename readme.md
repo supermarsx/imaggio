@@ -1,3 +1,5 @@
+> **Native Tauri build:** See the [native conversion guide](NATIVE-ENGINE.md) for what runs in-process, supported formats, and how to build. The historical notes below describe the older Electron app.
+
 # Imaggio
 
 ![Imaggio app](https://github.com/whois-team/imaggio/raw/main/screenshot.png)  

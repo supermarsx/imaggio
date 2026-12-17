@@ -99,7 +99,11 @@ $(document).ready(() => {
 });
 
 async function convertOne(filePath, isMass = false) {
-  showConverting(isMass);
+  if (!isMass) {
+    showError('');
+    showWarnings([]);
+    showConverting(false);
+  }
   try {
     const res = await invoke('convert', {
       req: {
@@ -112,8 +116,10 @@ async function convertOne(filePath, isMass = false) {
     // Reset clone source after a run
     if (options.conversionType === 'pdfmetaclone') options.inputFile = null;
 
-    console.log('Converted:', res);
-    if (!isMass) showSuccess();
+    if (!isMass) {
+      showWarnings(res.warnings);
+      showSuccess();
+    }
     return res;
   } catch (err) {
     if (!isMass) showFailure(err);
@@ -122,16 +128,35 @@ async function convertOne(filePath, isMass = false) {
 }
 
 async function convertFolder(folderPath) {
+  showError('');
+  showWarnings([]);
   showConverting(true);
   const files = await invoke('list_dir', { dirPath: folderPath });
   const total = files.length;
+  const warnings = [];
+  let warningCount = 0;
 
   for (let i = 0; i < total; i++) {
     $('#MPLabel').text(`${i + 1}/${total}`);
-    await convertOne(files[i], true);
+    const res = await convertOne(files[i], true);
+    for (const warning of (res.warnings || [])) {
+      warningCount++;
+      if (warnings.length < 10) warnings.push(warning);
+    }
   }
 
+  if (warningCount > warnings.length) warnings.push(`${warningCount - warnings.length} more conversion notices`);
+  showWarnings(warnings);
   showSuccess();
+}
+
+function showWarnings(warnings) {
+  const box = $('#ConversionWarnings');
+  if (Array.isArray(warnings) && warnings.length > 0) {
+    box.text(warnings.join(' • ')).removeClass('is-hidden');
+  } else {
+    box.text('').addClass('is-hidden');
+  }
 }
 
 function showConverting(isMass) {
@@ -154,8 +179,15 @@ function showSuccess() {
   }, 2500);
 }
 
+function showError(message) {
+  const box = $('#ConversionError');
+  box.text(message);
+  if (message) box.removeClass('is-hidden');
+  else box.addClass('is-hidden');
+}
+
 function showFailure(err) {
-  console.warn(err);
+  showError(String(err).slice(0, 1000));
   $('#Processing').addClass('is-hidden');
   $('#MassProcessing').addClass('is-hidden');
   $('#Start').removeClass('is-hidden');

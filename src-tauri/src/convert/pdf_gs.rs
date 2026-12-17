@@ -1,8 +1,7 @@
-//! Native PDF compression, stamping, and doc-to-PDF (LibreOffice fallback).
+//! Native PDF compression and stamping.
 
 use lopdf::{Document, Object, ObjectId};
 use std::path::Path;
-use std::process::Command;
 
 use super::suffix_path;
 
@@ -28,7 +27,8 @@ pub fn compress(input: &Path, quality: &str) -> Result<Vec<String>, String> {
         let _ = downscale_images(&mut doc, scale);
     }
 
-    doc.save(&output).map_err(|e| format!("Failed to save compressed PDF: {e}"))?;
+    doc.save(&output)
+        .map_err(|e| format!("Failed to save compressed PDF: {e}"))?;
     Ok(vec![output.to_string_lossy().to_string()])
 }
 
@@ -105,11 +105,7 @@ fn downscale_images(doc: &mut Document, scale: f64) -> Result<(), String> {
             let mut buf = std::io::Cursor::new(Vec::new());
             let quality = if scale <= 0.25 { 60 } else { 75 };
             let encoder = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality);
-            if resized
-                .to_rgb8()
-                .write_with_encoder(encoder)
-                .is_err()
-            {
+            if resized.to_rgb8().write_with_encoder(encoder).is_err() {
                 continue;
             }
 
@@ -131,7 +127,8 @@ fn downscale_images(doc: &mut Document, scale: f64) -> Result<(), String> {
 
 pub fn stamp(input: &Path, stamp_pdf: &Path) -> Result<Vec<String>, String> {
     let mut doc = Document::load(input).map_err(|e| format!("Failed to load PDF: {e}"))?;
-    let stamp_doc = Document::load(stamp_pdf).map_err(|e| format!("Failed to load stamp PDF: {e}"))?;
+    let stamp_doc =
+        Document::load(stamp_pdf).map_err(|e| format!("Failed to load stamp PDF: {e}"))?;
 
     let output = suffix_path(input, "_stamped", None);
 
@@ -204,7 +201,8 @@ pub fn stamp(input: &Path, stamp_pdf: &Path) -> Result<Vec<String>, String> {
         }
     }
 
-    doc.save(&output).map_err(|e| format!("Failed to save stamped PDF: {e}"))?;
+    doc.save(&output)
+        .map_err(|e| format!("Failed to save stamped PDF: {e}"))?;
     Ok(vec![output.to_string_lossy().to_string()])
 }
 
@@ -242,10 +240,7 @@ fn get_content_data(page_dict: &lopdf::Dictionary, doc: &Document) -> Result<Vec
     }
 }
 
-fn merge_resources_inplace(
-    page_dict: &mut lopdf::Dictionary,
-    stamp_resources: &lopdf::Dictionary,
-) {
+fn merge_resources_inplace(page_dict: &mut lopdf::Dictionary, stamp_resources: &lopdf::Dictionary) {
     // For simplicity, merge top-level resource dictionaries
     // (Font, XObject, ExtGState, etc.)
     let resource_keys: &[&[u8]] = &[b"Font", b"XObject", b"ExtGState", b"ColorSpace", b"Pattern"];
@@ -281,46 +276,4 @@ fn merge_resources_inplace(
     }
 
     page_dict.set(b"Resources".to_vec(), Object::Dictionary(merged));
-}
-
-pub fn doc_to_pdf(input: &Path) -> Result<Vec<String>, String> {
-    let output_dir = input.parent().unwrap_or_else(|| Path::new("."));
-
-    let soffice = if cfg!(target_os = "macos") {
-        "/Applications/LibreOffice.app/Contents/MacOS/soffice"
-    } else {
-        "soffice"
-    };
-
-    let cmd_result = Command::new(soffice)
-        .args([
-            "--headless",
-            "--convert-to",
-            "pdf",
-            "--outdir",
-            output_dir.to_str().unwrap(),
-            input.to_str().unwrap(),
-        ])
-        .output();
-
-    match cmd_result {
-        Ok(out) if out.status.success() => {
-            let output = suffix_path(input, "", Some("pdf"));
-            if output.exists() {
-                Ok(vec![output.to_string_lossy().to_string()])
-            } else {
-                let stdout = String::from_utf8_lossy(&out.stdout);
-                Err(format!(
-                    "LibreOffice completed but output not found. Output: {stdout}"
-                ))
-            }
-        }
-        Ok(out) => {
-            let stderr = String::from_utf8_lossy(&out.stderr);
-            Err(format!("LibreOffice conversion failed: {stderr}"))
-        }
-        Err(e) => Err(format!(
-            "Failed to run LibreOffice (is it installed?): {e}"
-        )),
-    }
 }

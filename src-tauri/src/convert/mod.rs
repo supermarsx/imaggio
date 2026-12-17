@@ -1,4 +1,5 @@
 pub mod image;
+mod office;
 pub mod pdf_extract;
 pub mod pdf_gs;
 pub mod pdf_images;
@@ -24,6 +25,7 @@ pub struct ConvertRequest {
 #[serde(rename_all = "camelCase")]
 pub struct ConvertResponse {
     pub output_paths: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 pub fn suffix_path(input: &Path, suffix: &str, new_ext: Option<&str>) -> PathBuf {
@@ -49,6 +51,7 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         return Err("Input path does not exist".to_string());
     }
 
+    let mut warnings = Vec::new();
     let output_paths = match req.conversion_type.as_str() {
         // Image operations
         "grayscalepic" => image::convert_grayscale(&input)?,
@@ -70,7 +73,7 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         "pdf2split" => pdf_split::split_pages(&input)?,
         "pdf2join" => pdf_split::join_pdfs(&input)?,
 
-        // PDF to raster images (poppler)
+        // PDF to raster images (native)
         "pdf2jpeglow" => pdf_images::to_images(&input, "jpeg", 250)?,
         "pdf2jpegmedium" => pdf_images::to_images(&input, "jpeg", 500)?,
         "pdf2jpeghigh" => pdf_images::to_images(&input, "jpeg", 1000)?,
@@ -87,19 +90,17 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         // PDF to SVG (native)
         "pdf2svg" => pdf_svg::to_svg(&input)?,
 
-        // PDF extract embedded images/attachments (poppler)
+        // PDF extract embedded images/attachments (native)
         "pdf2extract" => pdf_extract::extract_images(&input)?,
         "pdf2detach" => pdf_extract::detach_files(&input)?,
 
-        // PDF compression (ghostscript)
+        // PDF compression (native)
         "pdf2pdflow" => pdf_gs::compress(&input, "screen")?,
         "pdf2pdfmedium" => pdf_gs::compress(&input, "ebook")?,
         "pdf2pdfhigh" => pdf_gs::compress(&input, "printer")?,
 
         // PDF/A conversion (native) — all conformance levels
-        "pdf2pdfa" | "pdf2pdfa2b" => {
-            pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A2b, None)?
-        }
+        "pdf2pdfa" | "pdf2pdfa2b" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A2b, None)?,
         "pdf2pdfa1b" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A1b, None)?,
         "pdf2pdfa1a" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A1a, None)?,
         "pdf2pdfa2a" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A2a, None)?,
@@ -114,7 +115,7 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         "pdf2pdfx3" => pdf_pdfa::to_pdfx(&input, pdf_pdfa::PdfxLevel::X3)?,
         "pdf2pdfx4" => pdf_pdfa::to_pdfx(&input, pdf_pdfa::PdfxLevel::X4)?,
 
-        // PDF stamping (ghostscript)
+        // PDF stamping (native)
         "pdfstamp1" => {
             let stamp = req
                 .input_file
@@ -122,13 +123,94 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
             pdf_gs::stamp(&input, Path::new(&stamp))?
         }
 
-        // Document to PDF (LibreOffice)
-        "doc2pdf" => pdf_gs::doc_to_pdf(&input)?,
+        // Office Open XML to PDF, with no external conversion fallback.
+        "doc2pdf" => {
+            let result = office::convert(&input, &office2pdf::config::ConvertOptions::default())?;
+            let warning_count = result.warnings.len();
+            warnings = result
+                .warnings
+                .iter()
+                .take(10)
+                .map(ToString::to_string)
+                .collect();
+            if warning_count > warnings.len() {
+                warnings.push(format!(
+                    "{} more conversion warnings",
+                    warning_count - warnings.len()
+                ));
+            }
+            vec![result.output.to_string_lossy().into_owned()]
+        }
 
         other => {
             return Err(format!("Conversion type '{other}' is not supported."));
         }
     };
 
-    Ok(ConvertResponse { output_paths })
+    Ok(ConvertResponse {
+        output_paths,
+        warnings,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_office_dispatch_writes_pdfs_without_clobbering() {
+        let docs: [(&str, &[u8], u32); 3] = [
+            (
+                "document.docx",
+                include_bytes!("../../tests/fixtures/office/document.docx"),
+                2,
+            ),
+            (
+                "book.xlsx",
+                include_bytes!("../../tests/fixtures/office/book.xlsx"),
+                1,
+            ),
+            (
+                "deck.pptx",
+                include_bytes!("../../tests/fixtures/office/deck.pptx"),
+                2,
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        for (name, bytes, pages) in docs {
+            let input = dir.path().join(name);
+            std::fs::write(&input, bytes).unwrap();
+            let request = || ConvertRequest {
+                input_path: input.to_str().unwrap().to_owned(),
+                conversion_type: "doc2pdf".into(),
+                input_file: None,
+            };
+            let output = input.with_extension("pdf");
+            let result = dispatch(request()).unwrap();
+            assert_eq!(result.output_paths, [output.to_string_lossy().to_string()]);
+            assert_eq!(
+                lopdf::Document::load(&output).unwrap().get_pages().len(),
+                pages as usize
+            );
+            let pdf = std::fs::read(&output).unwrap();
+            assert!(dispatch(request()).unwrap_err().contains("already exists"));
+            assert_eq!(std::fs::read(&output).unwrap(), pdf);
+            assert_eq!(std::fs::read(&input).unwrap(), bytes);
+        }
+    }
+
+    #[test]
+    fn native_office_dispatch_never_falls_back_for_legacy_formats() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("old.doc");
+        std::fs::write(&input, b"synthetic fixture").unwrap();
+        let err = dispatch(ConvertRequest {
+            input_path: input.to_str().unwrap().to_owned(),
+            conversion_type: "doc2pdf".into(),
+            input_file: None,
+        })
+        .unwrap_err();
+        assert!(err.contains("no converter fallback"));
+        assert!(!input.with_extension("pdf").exists());
+    }
 }

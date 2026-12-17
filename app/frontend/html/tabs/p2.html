@@ -63,25 +63,13 @@
                 + DOCUMENT TO PDF
               </option>
               <option value="doc2pdf" id="stepOneSelectDocPdf1">
-                Word (doc, docx, rtf, ...) to PDF
+                Word (DOCX) to PDF
               </option>
               <option value="doc2pdf" id="stepOneSelectDocPdf2">
-                Excel (xls, xlsx, csv, ...) to PDF
+                Excel (XLSX) to PDF
               </option>
               <option value="doc2pdf" id="stepOneSelectDocPdf3">
-                PowerPoint (ppt, pptx, pps, ...) to PDF
-              </option>
-              <option value="doc2pdf" id="stepOneSelectDocPdf4">
-                Visio (vsd, svg, ...) to PDF
-              </option>
-              <option value="doc2pdf" id="stepOneSelectDocPdf5">
-                Outlook (msg, vcf, ics) to PDF
-              </option>
-              <option value="doc2pdf" id="stepOneSelectDocPdf6">
-                Project (mpp) to PDF
-              </option>
-              <option value="doc2pdf" id="stepOneSelectDocPdf7">
-                OpenOffice (odt, odp, ods) to PDF
+                PowerPoint (PPTX) to PDF
               </option>
 
               <option class="separator" value="null" disabled id="stepOneSelectPdfComp">
@@ -245,6 +233,8 @@
       </button>
     </div>
   </div>
+  <p id="ConversionError" class="notification is-danger is-hidden" role="alert"></p>
+  <p id="ConversionWarnings" class="notification is-warning is-hidden" role="status"></p>
   <div id="ProcessingFinished" class="is-hidden">
     <div class="column">
       <button id="PFButton" class="button is-success is-medium box-shadow-5">
