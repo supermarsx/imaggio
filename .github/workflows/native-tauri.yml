@@ -43,6 +43,6 @@ jobs:
       - name: Check desktop bridge contract
         run: node scripts/test-tauri-bridge.cjs
       - name: Run conversion tests
-        run: cargo +1.100.1 test --manifest-path src-tauri/Cargo.toml --locked --lib
+        run: cargo +1.100.1 test --manifest-path src-tauri/Cargo.toml --locked --all-targets
       - name: Build native desktop executable
         run: cargo +1.100.1 build --manifest-path src-tauri/Cargo.toml --locked --bin app

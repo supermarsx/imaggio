@@ -1,0 +1,2 @@
+# Xref offsets are byte-exact. Preserve checkout bytes on Windows.
+*.pdf binary

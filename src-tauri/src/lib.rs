@@ -1,6 +1,10 @@
+mod conversion_gate;
 mod convert;
 
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+static CONVERSION_BUSY: AtomicBool = AtomicBool::new(false);
 
 #[tauri::command]
 fn select_file() -> Option<String> {
@@ -32,8 +36,14 @@ fn list_dir(dir_path: String) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn convert(req: convert::ConvertRequest) -> Result<convert::ConvertResponse, String> {
-    convert::dispatch(req)
+async fn convert(req: convert::ConvertRequest) -> Result<convert::ConvertResponse, String> {
+    let permit = conversion_gate::ConversionPermit::acquire(&CONVERSION_BUSY)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _permit = permit;
+        convert::dispatch(req)
+    })
+    .await
+    .map_err(|_| "Conversion worker stopped unexpectedly.".to_owned())?
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
