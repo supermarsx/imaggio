@@ -49,6 +49,8 @@ jobs:
           node scripts/vendor-copy.mjs
       - name: Check desktop bridge contract
         run: node scripts/test-tauri-bridge.cjs
+      - name: Check native conversion boundary
+        run: node scripts/check-native-conversion-boundary.cjs
       - name: Run conversion tests
         run: cargo +1.100.1 test --manifest-path src-tauri/Cargo.toml --locked --all-targets
       - name: Build native desktop executable
