@@ -1,0 +1,68 @@
+name: Imaggio macOS temporary app-bundle smoke
+on:
+  push:
+    branches: [diagnostics/macos-native-bundle]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  package:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            app/frontend
+            scripts
+            src-tauri
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup override set 1.100.1
+      - name: Prepare embedded frontend
+        run: |
+          npm ci --ignore-scripts
+          node scripts/vendor-copy.mjs
+      - name: Build an ephemeral app bundle with the converter notices
+        run: |
+          npx --yes --package @tauri-apps/cli@2.10.0 tauri build --debug --bundles app --ci --config '{"bundle":{"resources":["notices/*"]}}' -- --locked
+      - name: Inspect the bundle and check that its native process starts
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          bundles=(src-tauri/target/debug/bundle/macos/*.app)
+          [[ "${#bundles[@]}" == 1 ]]
+          bundle="${bundles[0]}"
+          executable="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$bundle/Contents/Info.plist")"
+          [[ -n "$executable" && "$executable" != */* ]]
+          binary="$bundle/Contents/MacOS/$executable"
+          test -x "$binary"
+          file "$binary" | grep -q 'Mach-O'
+          for name in office2pdf-apache.txt office2pdf-noto-ofl.txt office2pdf-selawik-ofl.txt hayro-cmap-adobe.txt; do
+            matches=()
+            while IFS= read -r p; do matches+=("$p"); done < <(find "$bundle" -name "$name" -type f)
+            [[ "${#matches[@]}" == 1 ]]
+            cmp "src-tauri/notices/$name" "${matches[0]}"
+          done
+          if [[ -n "$(find "$bundle" -type f \( -iname '*.exe' -o -iname '*.dll' -o -iname '*.au3' \) -print -quit)" ]]; then
+            echo 'Unexpected legacy executable or script in app bundle.' >&2
+            exit 1
+          fi
+          "$binary" >"$RUNNER_TEMP/imaggio-macos-smoke.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for _ in {1..8}; do
+            sleep 1
+            if ! kill -0 "$pid" 2>/dev/null; then
+              tail -30 "$RUNNER_TEMP/imaggio-macos-smoke.log" >&2
+              exit 1
+            fi
+          done
+          echo "Native macOS app process remained alive; notices matched and no legacy binaries shipped in the bundle fixture."
