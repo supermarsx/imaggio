@@ -331,7 +331,14 @@ mod tests {
             assert_eq!(std::fs::read(&output).unwrap(), b"existing output");
             std::fs::remove_file(&output).unwrap();
             assert_eq!(convert(&input).unwrap(), vec![output.to_string_lossy().into_owned()]);
-            assert_eq!(Document::load(&output).unwrap().get_pages().len(), 1);
+            let converted = Document::load(&output).unwrap();
+            let pages = converted.get_pages();
+            assert_eq!(pages.len(), 1);
+            let page = converted.get_dictionary(*pages.values().next().unwrap()).unwrap();
+            let content = get_content_data(page, &converted).unwrap();
+            let marker = b"1 0 0 rg";
+            let copies = content.windows(marker.len()).filter(|w| *w == marker).count();
+            assert_eq!(copies, if suffix == "_stamped" { 2 } else { 1 });
             assert_eq!(std::fs::read(&input).unwrap(), fixture);
         }
     }
