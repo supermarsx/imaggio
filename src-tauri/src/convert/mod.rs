@@ -99,7 +99,7 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         "pdf2pdfmedium" => pdf_gs::compress(&input, "ebook")?,
         "pdf2pdfhigh" => pdf_gs::compress(&input, "printer")?,
 
-        // PDF/A conversion (native) — all conformance levels
+        // PDF/A profile drafts (native, not conformance-validated)
         "pdf2pdfa" | "pdf2pdfa2b" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A2b, None)?,
         "pdf2pdfa1b" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A1b, None)?,
         "pdf2pdfa1a" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A1a, None)?,
@@ -110,7 +110,7 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         "pdf2pdfa4f" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A4f, None)?,
         "pdf2pdfa4e" => pdf_pdfa::to_pdfa(&input, pdf_pdfa::PdfaLevel::A4e, None)?,
 
-        // PDF/X conversion (native) — print production profiles
+        // PDF/X profile drafts (native, not conformance-validated)
         "pdf2pdfx1a" => pdf_pdfa::to_pdfx(&input, pdf_pdfa::PdfxLevel::X1a)?,
         "pdf2pdfx3" => pdf_pdfa::to_pdfx(&input, pdf_pdfa::PdfxLevel::X3)?,
         "pdf2pdfx4" => pdf_pdfa::to_pdfx(&input, pdf_pdfa::PdfxLevel::X4)?,
@@ -147,6 +147,13 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
         }
     };
 
+    if req.conversion_type.starts_with("pdf2pdfa") || req.conversion_type.starts_with("pdf2pdfx") {
+        warnings.push(
+            "Profile draft only. Imaggio does not validate PDF/A or PDF/X conformance. Validate with a dedicated tool before archival or print use."
+                .to_string(),
+        );
+    }
+
     Ok(ConvertResponse {
         output_paths,
         warnings,
@@ -156,6 +163,31 @@ pub fn dispatch(req: ConvertRequest) -> Result<ConvertResponse, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn profile_drafts_report_validation_limits_and_never_overwrite() {
+        let tmp = tempfile::tempdir().unwrap();
+        let input = tmp.path().join("source.pdf");
+        let fixture = include_bytes!("../../tests/fixtures/pdf-raster/a4.pdf");
+        std::fs::write(&input, fixture).unwrap();
+        for kind in ["pdf2pdfa2b", "pdf2pdfx4"] {
+            let request = || ConvertRequest {
+                input_path: input.to_string_lossy().into_owned(),
+                conversion_type: kind.to_string(),
+                input_file: None,
+            };
+            let first = dispatch(request()).unwrap();
+            assert!(first.warnings.iter().any(|w| w.contains("does not validate")));
+            assert_eq!(first.output_paths.len(), 1);
+            let output = Path::new(&first.output_paths[0]);
+            assert_eq!(lopdf::Document::load(output).unwrap().get_pages().len(), 1);
+            let before = std::fs::read(output).unwrap();
+            assert!(dispatch(request()).unwrap_err().contains("already exists"));
+            assert_eq!(std::fs::read(output).unwrap(), before);
+            assert_eq!(std::fs::read(&input).unwrap(), fixture);
+        }
+    }
+
+
 
     #[test]
     fn native_office_dispatch_writes_pdfs_without_clobbering() {

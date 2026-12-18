@@ -4,6 +4,7 @@ on:
     branches:
       - diagnostics/native-tauri-build
       - diagnostics/native-office
+      - diagnostics/pdf-profile-drafts
   workflow_dispatch:
 
 env:

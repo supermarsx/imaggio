@@ -46,13 +46,13 @@ Purpose of the binaries
   - PDF to JPEG (low, medium, high)
   - PDF to PNG (low, medium, high)
   - PDF to SVG
-  - Document to PDF [Word, Excel, PowerPoint, etc...] (7 options)
+  - Modern Word, Excel and PowerPoint documents (`.docx`, `.xlsx`, `.pptx`) to PDF; complex layouts may differ
   - Compress PDF (low, medium, high)
   - Split PDF, 1 PDF per page
   - Extract images from PDF, 1 file per image
   - Extract text from PDF, .txt format
-  - Convert to PDF/A
-  - Compress and convert to PDF/A (3 options)
+  - Prepare PDF/A or PDF/X profile drafts; validate before archival or print use
+  - Compress a PDF/A profile draft (3 options; conformance is not verified)
   - Metadata (remove or clone from one to another)
   - Image file to grayscale
 - Application translation support via .json file
