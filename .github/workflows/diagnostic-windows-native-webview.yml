@@ -13,7 +13,7 @@ env:
 
 jobs:
   native-webview:
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 35
     defaults:
       run:
@@ -33,7 +33,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/vendor-copy.mjs
       - name: Build native Imaggio without a publisher or installer
-        run: cargo +1.100.1 build --manifest-path src-tauri/Cargo.toml --locked --bin app
+        run: cargo +1.100.1 build --manifest-path src-tauri/Cargo.toml --locked --bin app --features tauri/custom-protocol
       - name: Validate native WebView2 conversion on synthetic documents
         run: |
           $ErrorActionPreference = 'Stop'
@@ -48,6 +48,7 @@ jobs:
             Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1)
           if ($runtime.Count -ne 1) { throw 'Installed Microsoft WebView2 Runtime not found.' }
           $runtimeVersion = $runtime[0].Name
+          Write-Host "Installed WebView2 Runtime: $runtimeVersion"
           $work = Join-Path $env:RUNNER_TEMP 'native-webview-imaggio'
           New-Item -ItemType Directory -Path $work | Out-Null
           $archive = Join-Path $work 'edgedriver.zip'
@@ -68,10 +69,12 @@ jobs:
           $driver = Join-Path $work 'bin\tauri-driver.exe'
           $app = (Resolve-Path -LiteralPath 'src-tauri\target\debug\app.exe').Path
           $p = Start-Process -FilePath $driver -ArgumentList @('--native-driver', ('"' + $native + '"'),
-            '--native-host', '127.0.0.1') -PassThru -NoNewWindow
+            '--native-host', '127.0.0.1') -PassThru -NoNewWindow -RedirectStandardOutput (Join-Path $work 'driver.stdout') `
+            -RedirectStandardError (Join-Path $work 'driver.stderr')
           try {
             python scripts/smoke-desktop-conversion.py $app
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } finally {
             if (-not $p.HasExited) { Stop-Process -Id $p.Id }
+            Get-Content -LiteralPath (Join-Path $work 'driver.stderr') -Tail 35 -ErrorAction SilentlyContinue
           }

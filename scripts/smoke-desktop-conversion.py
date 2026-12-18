@@ -14,13 +14,13 @@ DRIVER = "http://127.0.0.1:4444"
 CLIENT = build_opener(ProxyHandler({}))
 
 
-def request(path, method="GET", payload=None):
+def request(path, method="GET", payload=None, *, timeout=30):
     data = None if payload is None else json.dumps(payload).encode()
     req = Request(
         DRIVER + path, data=data, method=method,
         headers={"Content-Type": "application/json"},
     )
-    with CLIENT.open(req, timeout=30) as reply:
+    with CLIENT.open(req, timeout=timeout) as reply:
         body = json.load(reply)
     return body.get("value", body)
 
@@ -68,7 +68,7 @@ def main():
     wait_until_ready()
     data = request("/session", "POST", {
         "capabilities": {"alwaysMatch": {"tauri:options": {"application": str(app)}}},
-    })
+    }, timeout=90 if sys.platform == "win32" else 30)
     session = "/session/" + data["sessionId"]
     try:
         with tempfile.TemporaryDirectory(prefix="imaggio-webview-") as temp:
