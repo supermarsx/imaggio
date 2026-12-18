@@ -5,6 +5,31 @@ use std::path::Path;
 
 use super::suffix_path;
 
+pub(super) fn save_pdf_without_overwrite(doc: &mut Document, output: &Path) -> Result<(), String> {
+    let parent = output
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|e| format!("Could not create temporary PDF output: {e}"))?;
+    doc.save_to(temporary.as_file_mut())
+        .map_err(|e| format!("Could not write PDF output: {e}"))?;
+    temporary
+        .as_file()
+        .sync_all()
+        .map_err(|e| format!("Could not flush PDF output: {e}"))?;
+    temporary
+        .persist_noclobber(output)
+        .map_err(|e| {
+            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
+                "PDF output already exists; choose a different output filename.".to_string()
+            } else {
+                format!("Could not publish PDF output: {}", e.error)
+            }
+        })?;
+    Ok(())
+}
+
 pub fn compress(input: &Path, quality: &str) -> Result<Vec<String>, String> {
     let mut doc = Document::load(input).map_err(|e| format!("Failed to load PDF: {e}"))?;
 
@@ -27,8 +52,7 @@ pub fn compress(input: &Path, quality: &str) -> Result<Vec<String>, String> {
         let _ = downscale_images(&mut doc, scale);
     }
 
-    doc.save(&output)
-        .map_err(|e| format!("Failed to save compressed PDF: {e}"))?;
+    save_pdf_without_overwrite(&mut doc, &output)?;
     Ok(vec![output.to_string_lossy().to_string()])
 }
 
@@ -201,8 +225,7 @@ pub fn stamp(input: &Path, stamp_pdf: &Path) -> Result<Vec<String>, String> {
         }
     }
 
-    doc.save(&output)
-        .map_err(|e| format!("Failed to save stamped PDF: {e}"))?;
+    save_pdf_without_overwrite(&mut doc, &output)?;
     Ok(vec![output.to_string_lossy().to_string()])
 }
 
@@ -276,4 +299,38 @@ fn merge_resources_inplace(page_dict: &mut lopdf::Dictionary, stamp_resources: &
     }
 
     page_dict.set(b"Resources".to_vec(), Object::Dictionary(merged));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_pdf_compress_and_stamp_do_not_replace_outputs() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("input.pdf");
+        let fixture = include_bytes!("../../tests/fixtures/pdf-raster/a4.pdf");
+        std::fs::write(&input, fixture).unwrap();
+        for (suffix, convert) in [
+            ("_compressed", compress_default as fn(&Path) -> Result<Vec<String>, String>),
+            ("_stamped", stamp_self as fn(&Path) -> Result<Vec<String>, String>),
+        ] {
+            let output = suffix_path(&input, suffix, None);
+            std::fs::write(&output, b"existing output").unwrap();
+            assert!(convert(&input).unwrap_err().contains("already exists"));
+            assert_eq!(std::fs::read(&output).unwrap(), b"existing output");
+            std::fs::remove_file(&output).unwrap();
+            assert_eq!(convert(&input).unwrap(), vec![output.to_string_lossy().into_owned()]);
+            assert_eq!(Document::load(&output).unwrap().get_pages().len(), 1);
+            assert_eq!(std::fs::read(&input).unwrap(), fixture);
+        }
+    }
+
+    fn compress_default(input: &Path) -> Result<Vec<String>, String> {
+        compress(input, "default")
+    }
+
+    fn stamp_self(input: &Path) -> Result<Vec<String>, String> {
+        stamp(input, input)
+    }
 }

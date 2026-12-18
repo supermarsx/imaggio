@@ -29,6 +29,11 @@ jobs:
         run: |
           npm ci --ignore-scripts
           node scripts/vendor-copy.mjs
+      - name: Verify native PDF output safeguards
+        working-directory: src-tauri
+        run: |
+          cargo test --locked --lib native_pdf_compress_and_stamp_do_not_replace_outputs
+          cargo test --locked --lib profile_drafts_report_validation_limits_and_never_overwrite
       - name: Build an ephemeral app bundle with the converter notices
         run: |
           npx --yes --package @tauri-apps/cli@2.10.0 tauri build --debug --bundles app --ci --config '{"bundle":{"resources":["notices/*"]}}' -- --locked

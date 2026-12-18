@@ -191,7 +191,7 @@ pub fn to_pdfa(
         }
     }
 
-    save_profile_draft(&mut doc, &output)?;
+    super::pdf_gs::save_pdf_without_overwrite(&mut doc, &output)?;
     Ok(vec![output.to_string_lossy().to_string()])
 }
 
@@ -230,33 +230,8 @@ pub fn to_pdfx(input: &Path, level: PdfxLevel) -> Result<Vec<String>, String> {
     doc.delete_zero_length_streams();
     doc.compress();
 
-    save_profile_draft(&mut doc, &output)?;
+    super::pdf_gs::save_pdf_without_overwrite(&mut doc, &output)?;
     Ok(vec![output.to_string_lossy().to_string()])
-}
-
-fn save_profile_draft(doc: &mut Document, output: &Path) -> Result<(), String> {
-    let parent = output
-        .parent()
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)
-        .map_err(|e| format!("Could not create temporary PDF output: {e}"))?;
-    doc.save_to(temporary.as_file_mut())
-        .map_err(|e| format!("Could not write PDF profile draft: {e}"))?;
-    temporary
-        .as_file()
-        .sync_all()
-        .map_err(|e| format!("Could not flush PDF profile draft: {e}"))?;
-    temporary
-        .persist_noclobber(output)
-        .map_err(|e| {
-            if e.error.kind() == std::io::ErrorKind::AlreadyExists {
-                "PDF output already exists; choose a different output filename.".to_string()
-            } else {
-                format!("Could not publish PDF profile draft: {}", e.error)
-            }
-        })?;
-    Ok(())
 }
 
 // ── XMP metadata ──────────────────────────────────────────────────────────
