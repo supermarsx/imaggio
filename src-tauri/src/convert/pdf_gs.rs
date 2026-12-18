@@ -229,6 +229,15 @@ pub fn stamp(input: &Path, stamp_pdf: &Path) -> Result<Vec<String>, String> {
     Ok(vec![output.to_string_lossy().to_string()])
 }
 
+// A stream without a Filter already contains page instructions.
+fn plain_page_stream(stream: &lopdf::Stream) -> Result<Vec<u8>, String> {
+    if stream.dict.get(b"Filter").is_ok() {
+        stream.decompressed_content().map_err(|e| e.to_string())
+    } else {
+        Ok(stream.content.clone())
+    }
+}
+
 fn get_content_data(page_dict: &lopdf::Dictionary, doc: &Document) -> Result<Vec<u8>, String> {
     let contents = page_dict
         .get(b"Contents")
@@ -238,7 +247,7 @@ fn get_content_data(page_dict: &lopdf::Dictionary, doc: &Document) -> Result<Vec
         Object::Reference(id) => {
             let obj = doc.get_object(*id).map_err(|e| e.to_string())?;
             if let Object::Stream(stream) = obj {
-                stream.decompressed_content().map_err(|e| e.to_string())
+                plain_page_stream(stream)
             } else {
                 Err("Content is not a stream".to_string())
             }
@@ -251,14 +260,14 @@ fn get_content_data(page_dict: &lopdf::Dictionary, doc: &Document) -> Result<Vec
                     other => other,
                 };
                 if let Object::Stream(stream) = obj {
-                    let data = stream.decompressed_content().map_err(|e| e.to_string())?;
+                    let data = plain_page_stream(stream)?;
                     combined.extend_from_slice(&data);
                     combined.push(b' ');
                 }
             }
             Ok(combined)
         }
-        Object::Stream(stream) => stream.decompressed_content().map_err(|e| e.to_string()),
+        Object::Stream(stream) => plain_page_stream(stream),
         _ => Err("Unexpected content type".to_string()),
     }
 }
@@ -317,7 +326,8 @@ mod tests {
         ] {
             let output = suffix_path(&input, suffix, None);
             std::fs::write(&output, b"existing output").unwrap();
-            assert!(convert(&input).unwrap_err().contains("already exists"));
+            let err = convert(&input).unwrap_err();
+            assert!(err.contains("already exists"), "{suffix}: {err}");
             assert_eq!(std::fs::read(&output).unwrap(), b"existing output");
             std::fs::remove_file(&output).unwrap();
             assert_eq!(convert(&input).unwrap(), vec![output.to_string_lossy().into_owned()]);
