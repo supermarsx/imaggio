@@ -1,7 +1,7 @@
 name: Imaggio Linux packaged smoke
 on:
   push:
-    branches: [diagnostics/native-bundle-smoke]
+    branches: [diagnostics/native-bundle-smoke, diagnostics/desktop-conversion-smoke]
 
 permissions:
   contents: read
@@ -61,4 +61,19 @@ jobs:
             [[ -n "$window" ]]
             kill -0 "$app_pid"
             echo "Observed the extracted Imaggio application window."
+          ' -- "${programs[0]}"
+      - name: Exercise packaged conversion through the live WebView
+        if: github.ref == 'refs/heads/diagnostics/desktop-conversion-smoke'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y --no-install-recommends webkit2gtk-driver
+          cargo install tauri-driver --version 2.2.0 --locked
+          mapfile -t programs < <(find "$RUNNER_TEMP/extracted/usr/bin" -maxdepth 1 -type f -executable)
+          [[ "${#programs[@]}" == 1 ]]
+          xvfb-run -a bash -euo pipefail -c '
+            tauri-driver --native-host 127.0.0.1 &
+            driver_pid=$!
+            trap "kill $driver_pid 2>/dev/null || true; wait $driver_pid 2>/dev/null || true" EXIT
+            python3 scripts/smoke-desktop-conversion.py "$1"
           ' -- "${programs[0]}"
